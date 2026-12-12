@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import field
 import errno
 import os
@@ -16,6 +17,7 @@ from snapclass._locks import (
     _lock_path_for,
     _normalized_path,
     locked_path,
+    write_lock_for,
 )
 from snapclass.formatters import YAMLFormatter
 
@@ -56,6 +58,25 @@ def test_locked_path_uses_normalized_parent_for_lock_sidecar(tmp_path):
         assert (real / "state.yml.lock").exists()
 
     assert (link / "state.yml.lock").resolve() == (real / "state.yml.lock").resolve()
+
+
+def test_locked_path_and_write_lock_share_state_through_symlinked_parent(tmp_path):
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    _symlink_or_skip(link, real, target_is_directory=True)
+
+    def try_write_lock() -> bool:
+        lock = write_lock_for(link / "state.yml")
+        if not lock.acquire(blocking=False):
+            return False
+        lock.release()
+        return True
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with locked_path(real / "state.yml"):
+            assert not executor.submit(try_write_lock).result()
+        assert executor.submit(try_write_lock).result()
 
 
 def test_locked_path_keeps_leaf_symlink_aligned_with_atomic_replace(tmp_path):
@@ -173,7 +194,9 @@ def test_snapshot_locked_reloads_before_mutation_and_saves_inside_block(tmp_path
 
 
 def test_snapshot_locked_allows_first_save_when_file_is_missing(tmp_path):
-    @snapclass("{self.name}.yml", stash=Stash(tmp_path), manual=True)
+    directory = tmp_path / "new" / "snapshots"
+
+    @snapclass("{self.name}.yml", stash=Stash(directory), manual=True)
     class WorkflowState:
         name: str
         steps: list[str] = field(default_factory=list)
@@ -181,10 +204,11 @@ def test_snapshot_locked_allows_first_save_when_file_is_missing(tmp_path):
     state = WorkflowState("run")
 
     with state.snapshot.locked(reload=True):
+        assert (directory / "run.yml.lock").is_file()
         state.steps.append("created")
         state.snapshot.save()
 
-    assert YAMLFormatter.loads((tmp_path / "run.yml").read_text(encoding="utf-8")) == {
+    assert YAMLFormatter.loads((directory / "run.yml").read_text(encoding="utf-8")) == {
         "steps": ["created"],
     }
 

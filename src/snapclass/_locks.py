@@ -22,13 +22,13 @@ _LOCKS_GUARD = threading.Lock()
 
 
 def write_lock_for(path: Path) -> threading.RLock:
-    return _lock_state_for(path).lock
+    return _lock_state_for_normalized(_normalized_path(path)).lock
 
 
 @contextmanager
 def locked_path(path: Path) -> Iterator[None]:
     normalized_path = _normalized_path(path)
-    state = _lock_state_for(normalized_path)
+    state = _lock_state_for_normalized(normalized_path)
     state.lock.acquire()
     try:
         if state.depth == 0:
@@ -47,13 +47,12 @@ def locked_path(path: Path) -> Iterator[None]:
         state.lock.release()
 
 
-def _lock_state_for(path: Path) -> _PathLockState:
-    key = _normalized_path(path)
+def _lock_state_for_normalized(path: Path) -> _PathLockState:
     with _LOCKS_GUARD:
-        state = _LOCKS.get(key)
+        state = _LOCKS.get(path)
         if state is None:
             state = _PathLockState()
-            _LOCKS[key] = state
+            _LOCKS[path] = state
         return state
 
 
@@ -74,8 +73,11 @@ def _is_lock_path(path: Path) -> bool:
 
 def _acquire_os_lock(path: Path) -> BinaryIO:
     lock_path = _lock_path_for(path)
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    handle = lock_path.open("a+b")
+    try:
+        handle = lock_path.open("a+b")
+    except FileNotFoundError:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        handle = lock_path.open("a+b")
     try:
         if os.name == "nt":
             _acquire_windows_lock(handle)

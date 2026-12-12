@@ -411,7 +411,7 @@ def test_fast_yaml_structural_edit_falls_back_and_preserves_comments(tmp_path):
     assert path.read_text(encoding="utf-8") == "# Header\ntags:\n  - one\n  - two\n"
     assert Sample.snapshots.get("sample").tags == ["one", "two"]
     assert sample.snapshot._yaml_state is not None
-    assert sample.snapshot._yaml_state.text == path.read_text(encoding="utf-8")
+    assert sample.snapshot._yaml_state.text.encode("utf-8") == path.read_bytes()
 
 
 @requires_fast_yaml
@@ -431,13 +431,13 @@ def test_fast_yaml_type_change_falls_back(tmp_path):
 
     assert path.read_text(encoding="utf-8") == "# Header\nvalue: 2\n"
     assert sample.snapshot._yaml_state is not None
-    assert sample.snapshot._yaml_state.text == path.read_text(encoding="utf-8")
+    assert sample.snapshot._yaml_state.text.encode("utf-8") == path.read_bytes()
 
     sample.value = 3
     sample.snapshot.save()
 
     assert path.read_text(encoding="utf-8") == "# Header\nvalue: 3\n"
-    assert sample.snapshot._yaml_state.text == path.read_text(encoding="utf-8")
+    assert sample.snapshot._yaml_state.text.encode("utf-8") == path.read_bytes()
 
 
 @requires_fast_yaml
@@ -624,9 +624,9 @@ def test_fast_yaml_load_parses_text_changed_on_disk(tmp_path):
         count: int = 0
 
     path = tmp_path / "sample.yml"
-    path.write_text("count: 1\n", encoding="utf-8")
+    path.write_bytes(b"count: 1\n")
     sample = Sample.snapshots.get("sample")
-    path.write_text("count: 7\n", encoding="utf-8")
+    path.write_bytes(b"count: 7\n")
     sample.snapshot.load()
 
     assert sample.count == 7

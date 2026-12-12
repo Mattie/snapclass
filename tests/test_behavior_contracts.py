@@ -429,7 +429,7 @@ def test_automatic_reads_reload_edits_that_keep_size_and_mtime(tmp_path):
     item = Item("sample", "first")
     path = tmp_path / "sample.yml"
     before = path.stat()
-    path.write_text(path.read_text(encoding="utf-8").replace("first", "edits"), encoding="utf-8")
+    path.write_bytes(path.read_bytes().replace(b"first", b"edits"))
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
     assert path.stat().st_size == before.st_size
     assert path.stat().st_mtime == before.st_mtime

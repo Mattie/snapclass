@@ -305,6 +305,41 @@ def test_formatters_deserialize_custom_formatter_non_mapping_as_empty_data(tmp_p
     assert formatters.deserialize(path, ".listish", formatter=ListFormatter) == {}
 
 
+def test_repeated_yaml_serialization_keeps_comments_before_nested_mappings():
+    data = YAMLFormatter.loads("meta:\n  info:\n    # title\n    name: first\n")
+    data["meta"]["info"] = {"name": "next"}
+    expected = "meta:\n  info:\n    # title\n    name: next\n"
+
+    assert formatters.YAML.serialize(data) == expected
+    assert formatters.YAML.serialize(data) == expected
+
+
+@pytest.mark.parametrize("separator", ["  # jobs\n", "\n"])
+def test_repeated_yaml_saves_preserve_lines_before_list_items(tmp_path, separator):
+    @snapclass("queue.yml", stash=Stash(tmp_path), manual=True)
+    class Queue:
+        meta: dict
+        history: list
+
+    path = tmp_path / "queue.yml"
+    path.write_bytes(f"meta: {{}}\nhistory:\n{separator}  - state: running\n".encode())
+    queue = Queue.snapshots.get()
+    # A quoted key forces subsequent saves to reuse the round-trip document.
+    queue.meta = {"new: key": 1}
+    queue.history = [*queue.history, {"state": "done"}]
+    queue.snapshot.save()
+    assert f"history:\n{separator}  - state: running\n  - state: done\n" in path.read_text(
+        encoding="utf-8"
+    )
+
+    queue.history = queue.history[1:]
+    queue.snapshot.save()
+    assert f"history:\n{separator}  - state: done\n" in path.read_text(encoding="utf-8")
+    queue.snapshot.load()
+    assert queue.history == [{"state": "done"}]
+    assert queue.meta == {"new: key": 1}
+
+
 def test_yaml_save_preserves_nested_dataclass_comments(tmp_path):
     @dataclass
     class Nested:

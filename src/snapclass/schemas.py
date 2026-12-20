@@ -1036,7 +1036,12 @@ class Snapshot:
                     )
                     if was_fast and self._last_text is not None:
                         template = formatters.YAMLFormatter.loads(self._last_text)
-                        rendered_data = _data_for_dump(template, data)
+                        # The fresh parse is ours to mutate, but YAML merges can
+                        # share nested mappings even without explicit aliases.
+                        if "<<" in self._last_text:
+                            rendered_data = _data_for_dump(template, data)
+                        else:
+                            rendered_data = _merge_dump_data(template, data)
                     text = formatter.dumps(rendered_data)
                     if was_fast and self._config.migrate is None:
                         # Keep later saves on the fast path instead of dropping

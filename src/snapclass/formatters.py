@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any, ClassVar, IO
 
 from ruamel.yaml import YAML as RuamelYAML
+from ruamel.yaml.comments import comment_attrib
+from ruamel.yaml.representer import RoundTripRepresenter
 
 from . import _terse
 
@@ -56,6 +58,19 @@ class Formatter(ABC):
 Format = Formatter
 
 
+class _YAMLRepresenter(RoundTripRepresenter):
+    def represent_mapping(self, tag: Any, mapping: Any, flow_style: Any = None) -> Any:
+        # ruamel resets comments before keys, but misses those before values
+        # when a collection was replaced. A stale marker can emit "key:   -".
+        comments = getattr(mapping, comment_attrib, None)
+        if comments is not None:
+            for slots in comments.items.values():
+                if len(slots) > 3 and slots[3]:
+                    for token in slots[3]:
+                        token.reset()
+        return super().represent_mapping(tag, mapping, flow_style)
+
+
 class YAMLFormatter(FileFormatter):
     extensions = {"", ".yml", ".yaml"}
 
@@ -69,6 +84,7 @@ class YAMLFormatter(FileFormatter):
     @classmethod
     def dumps(cls, data: dict[str, Any]) -> str:
         yaml = RuamelYAML()
+        yaml.Representer = _YAMLRepresenter
         yaml.indent(mapping=2, sequence=4, offset=2)
         stream = StringIO()
         yaml.dump(data, stream)
@@ -376,14 +392,7 @@ class YAML(Formatter):
 
     @classmethod
     def serialize(cls, data: Any) -> str:
-        yaml = RuamelYAML()
-        yaml.indent(mapping=2, sequence=4, offset=2)
-        stream = StringIO()
-        yaml.dump(data, stream)
-        text = normalize_yaml_text(stream.getvalue())
-        if text == "{}\n":
-            return ""
-        return text
+        return YAMLFormatter.dumps(data)
 
 
 class TERSE(Formatter):

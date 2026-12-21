@@ -415,6 +415,61 @@ def test_fast_yaml_structural_edit_falls_back_and_preserves_comments(tmp_path):
 
 
 @requires_fast_yaml
+def test_fast_yaml_structural_save_merges_only_into_fresh_template(tmp_path, monkeypatch):
+    @snapclass("sample.yml", stash=Stash(tmp_path), manual=True, write_strategy="atomic")
+    class Sample:
+        settings: dict
+
+    path = tmp_path / "sample.yml"
+    original = b"# Header\nsettings:\n  title: 'one'  # keep\n"
+    path.write_bytes(original)
+    sample = Sample.snapshots.get()
+    assert sample.snapshot._yaml_state is not None
+    sample.settings = {"title": "two", "count": 1}
+
+    templates = []
+    loads = YAMLFormatter.loads
+
+    def track_load(text):
+        templates.append(loads(text))
+        return templates[-1]
+
+    def fail_replace(source, target):
+        raise OSError("replace failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(YAMLFormatter, "loads", track_load)
+        patch.setattr(schemas, "_replace_path_atomic", fail_replace)
+        with pytest.raises(OSError, match="replace failed"):
+            sample.snapshot.save()
+
+    assert templates == [{"settings": sample.settings}]
+    assert sample.snapshot._loaded_data == {"settings": {"title": "one"}}
+    assert path.read_bytes() == original
+
+    sample.snapshot.save()
+    assert path.read_bytes() == b"# Header\nsettings:\n  title: 'two'  # keep\n  count: 1\n"
+    assert Sample.snapshots.get().settings == sample.settings
+
+
+@requires_fast_yaml
+def test_fast_yaml_structural_save_keeps_inline_merge_source_independent(tmp_path):
+    @snapclass("sample.yml", stash=Stash(tmp_path), manual=True)
+    class Sample:
+        item: dict
+
+    path = tmp_path / "sample.yml"
+    path.write_bytes(b"item: {<<: {p: {a: 1}}, q: 2}\n")
+    sample = Sample.snapshots.get()
+    assert sample.snapshot._yaml_state is not None
+    sample.item["p"]["a"] = 7
+    sample.item["r"] = 4
+    sample.snapshot.save()
+
+    assert path.read_bytes() == b"item: {<<: {p: {a: 1}}, q: 2, p: {a: 7}, r: 4}\n"
+
+
+@requires_fast_yaml
 def test_fast_yaml_type_change_falls_back(tmp_path):
     @snapclass("{self.name}.yml", stash=Stash(tmp_path), manual=True)
     class Sample:
